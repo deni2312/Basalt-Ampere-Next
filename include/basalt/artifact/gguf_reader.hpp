@@ -56,6 +56,8 @@ inline const char* ggml_type_name(uint32_t t) {
         return "Q8_0";
     case 218:
         return "I8_F32";
+    case 219:
+        return "I8_F32W";
     case 9:
         return "Q8_1";
     case 10:
@@ -229,6 +231,10 @@ inline bool block_geometry(uint32_t t, int& elems, int& bytes) {
     case 218:  // Basalt I8_F32: repeated FP32 row multiplier, then 32 signed codes
         elems = 32;
         bytes = 36;
+        return true;
+    case 219:  // Basalt I8_F32W: the same with one multiplier per 256 signed codes
+        elems = 256;
+        bytes = 260;
         return true;
     case 9:
         elems = 32;

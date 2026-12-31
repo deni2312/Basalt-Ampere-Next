@@ -5,7 +5,7 @@ Basalt v3 sidecar into a private cache: only changed dense/head/HC/draft rows
 are written locally (e.g. `gguf_ampere`), while unchanged `experts`, `gguf`,
 `experts.layout`, `tokenizer/*`, `vision/*`, and `mtp/experts` are referenced
 zero-copy from the verified source `.basalt` header via the `parts` manifest.
-The 218 block format is internal to this build; it is not a GGML type.
+The 218 and 219 block formats are internal to this build; they are not GGML types.
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from tools.model_file import (
 
 
 _ROW = {'dense_i8', 'head_i8', 'hc_fp8'}
-_VERSION = 'ampere-row-v2-sidecar'
+_VERSION = 'ampere-row-v3-sidecar'
 
 
 def _align(x, a):
@@ -86,14 +86,21 @@ def _fp8(codes, scales):
     return _bf16(lut[codes] * scale[:, None])
 
 
+def _i8_layout(cols):
+    """Codes per scale, type name and type id of a row of `cols` INT8 values."""
+    return (256, 'I8_F32W', 219) if cols % 256 == 0 else (32, 'I8_F32', 218)
+
+
 def _i8(codes, scales):
     import numpy as np
     _need(np.isfinite(scales).all() and np.all(scales >= 0), 'invalid INT8 scale')
     # One row's original FP32 bits repeated in each 32-wide block. No
     # quantization, clipping or narrowing, even for FP16-subnormal scales.
-    out = np.empty((len(scales), codes.shape[1] // 32), dtype=[('scale', '<f4'), ('q', 'i1', 32)])
+    # Rows of whole 256-code groups store the scale once per group (I8_F32W).
+    n = _i8_layout(codes.shape[1])[0]
+    out = np.empty((len(scales), codes.shape[1] // n), dtype=[('scale', '<f4'), ('q', 'i1', n)])
     out['scale'] = scales[:, None]
-    out['q'] = codes.reshape(*out.shape, 32)
+    out['q'] = codes.reshape(*out.shape, n)
     return out
 
 
@@ -249,7 +256,8 @@ class _Image:
         _need(type(r) is int and type(c) is int and 0 < r <= 1 << 22 and 0 < c <= 65536 and not c % 32, name)
         self.spans.append(_span(q, r * c, limit, 256))
         self.spans.append(_span(s, (2 if hc else 4) * r, limit, 256))
-        n = r * c * 2 if hc else r * c // 32 * 36
+        group = _i8_layout(c)[0]
+        n = r * c * 2 if hc else r * c // group * (group + 4)
         return r, c, Stream(n, _rows(self.m.path, base + q, base + s, r, c, hc))
 
     def _section(self, name, scale):
@@ -280,7 +288,7 @@ class _Image:
                     continue
                 _need(row[2] == '0', name + ' is not a native matrix')
                 off = self._add('gguf_ampere', part, part.size, 4096)
-                self.tensors[name] = dict(type='I8_F32', type_id=218, bytes=part.size, shape=[c, r],
+                self.tensors[name] = dict(type=_i8_layout(c)[1], type_id=_i8_layout(c)[2], bytes=part.size, shape=[c, r],
                                           offset=off, section='gguf_ampere')
             _disjoint(self.spans)
         self.dense_bytes = 0

@@ -71,14 +71,15 @@ def verify(source, image, full):
                 cols = rec['in']
                 dst = b['tensors'][key]
                 dst_sec = dst.get('section', 'gguf')
-                if dst['type_id'] != 218 or cols % 32:
+                group = {218: 32, 219: 256}.get(dst['type_id'])
+                if not group or cols % group:
                     raise ValueError(f'{key}: unexpected row encoding')
                 for row in sample(rec['out']):
                     scale = read_at(original, section, rec['scales_offset'] + 4 * row, 4)
                     codes = read_at(original, section, rec.get('offset', 0) + row * cols, cols)
-                    length = cols // 32 * 36
+                    length = cols // group * (group + 4)
                     actual = read_at(runtime, dst_sec, dst['offset'] + row * length, length)
-                    if actual != b''.join(scale + codes[i:i + 32] for i in range(0, cols, 32)):
+                    if actual != b''.join(scale + codes[i:i + group] for i in range(0, cols, group)):
                         raise ValueError(f'{key}: scale or code mismatch at row {row}')
                     counts[section] = counts.get(section, 0) + cols
         for section in ('dense', 'mtp/dense'):

@@ -944,7 +944,7 @@ int i8_f32_multi_section(cudaStream_t s, bool do_bench) {
                             {2048, 1}, {2048, 4097}, {512, 1031}, {1056, 333}, {5120, 77}, {8192, 130}};
     std::mt19937 rng(20261231);
     int bad = 0;
-    long long checked = 0, changed_by_t = 0;
+    long long checked = 0, checked_wide = 0, changed_by_t = 0;
     for (const Shape& g : shapes) {
         const int nb = g.n_in / 32, T = 8;
         const size_t wbytes = (size_t) g.n_out * nb * 36, xbytes = (size_t) T * nb * 36, yn = (size_t) T * g.n_out;
@@ -994,7 +994,38 @@ int i8_f32_multi_section(cudaStream_t s, bool do_bench) {
                     }
                     checked += (long long) n;
                 }
+        uint8_t* dwide = nullptr;
+        if (nb % 8 == 0) {   // I8_F32W: the same codes and scales with one scale per 256 values, the same bits
+            std::vector<uint8_t> wide((size_t) g.n_out * (nb / 8) * 260);
+            for (size_t r = 0; r < (size_t) g.n_out; ++r)
+                for (int b = 0; b < nb; ++b) {
+                    const uint8_t* from = w.data() + (r * nb + b) * 36;
+                    uint8_t* to = wide.data() + (r * (nb / 8) + b / 8) * 260;
+                    if (b % 8 == 0) std::memcpy(to, from, 4);
+                    std::memcpy(to + 4 + (b % 8) * 32, from + 4, 32);
+                }
+            if (!ck(cudaMalloc((void**) &dwide, wide.size()), "I8_F32W w")) return bad + 1;
+            cudaMemcpy(dwide, wide.data(), wide.size(), cudaMemcpyHostToDevice);
+            for (int on = 0; on < 2; ++on)
+                for (int t = 1; t <= T; ++t) {
+                    basalt::kernels::native_i8_f32_set_multi(on != 0);
+                    cudaMemset(dy, 0xff, yn * 4);
+                    basalt::kernels::native_mmvq(219, dwide, dx, dy, g.n_in, g.n_out, t, s);
+                    cudaStreamSynchronize(s);
+                    cudaMemcpy(got.data(), dy, yn * 4, cudaMemcpyDeviceToHost);
+                    const size_t n = (size_t) t * g.n_out;
+                    for (size_t i = 0; i < n; ++i) bad += std::memcmp(&got[i], &ref[i], 4) != 0;
+                    for (size_t i = n; i < yn; ++i) {
+                        uint32_t v;
+                        std::memcpy(&v, &got[i], 4);
+                        changed_by_t += v != 0xffffffffu;
+                    }
+                    checked += (long long) n;
+                    checked_wide += (long long) n;
+                }
+        }
         if (do_bench && g.n_out >= 512) {
+            int bench_type = 218;
             const auto time = [&](int t) {
                 const int N = g.n_out > 65536 ? 20 : 200;
                 cudaEvent_t e0, e1;
@@ -1003,7 +1034,7 @@ int i8_f32_multi_section(cudaStream_t s, bool do_bench) {
                 float best = 1e9f;
                 for (int rep = 0; rep < 3; ++rep) {
                     cudaEventRecord(e0, s);
-                    for (int i = 0; i < N; ++i) basalt::kernels::native_mmvq(218, dw, dx, dy, g.n_in, g.n_out, t, s);
+                    for (int i = 0; i < N; ++i) basalt::kernels::native_mmvq(bench_type, bench_type == 219 ? dwide : dw, dx, dy, g.n_in, g.n_out, t, s);
                     cudaEventRecord(e1, s);
                     cudaEventSynchronize(e1);
                     float ms = 0;
@@ -1021,6 +1052,11 @@ int i8_f32_multi_section(cudaStream_t s, bool do_bench) {
                 std::printf("   T=%d per column %7.1f us | once", t, time(t));
                 basalt::kernels::native_i8_f32_set_multi(true);
                 std::printf(" %7.1f us |", time(t));
+                if (dwide) {
+                    bench_type = 219;
+                    std::printf(" I8_F32W %7.1f us |", time(t));
+                    bench_type = 218;
+                }
                 for (int wp : {4, 8, 16})
                     for (int ps : {1, 2, 4, 8}) {
                         basalt::kernels::native_i8_f32_set_multi(true, wp, ps);
@@ -1029,11 +1065,11 @@ int i8_f32_multi_section(cudaStream_t s, bool do_bench) {
                 std::printf("\n");
             }
         }
-        cudaFree(dw); cudaFree(dx); cudaFree(dy);
+        cudaFree(dw); cudaFree(dx); cudaFree(dy); cudaFree(dwide);
     }
     basalt::kernels::native_i8_f32_set_multi(true);
-    std::printf("I8_F32 columns: %lld outputs compared, %d differ bitwise or are not finite, %lld written out of range\n",
-                checked, bad, changed_by_t);
+    std::printf("I8_F32 columns: %lld outputs compared (%lld as I8_F32W), %d differ bitwise or are not finite, %lld "
+                "written out of range\n", checked, checked_wide, bad, changed_by_t);
     return bad + (changed_by_t != 0);
 }
 

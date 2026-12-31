@@ -41,7 +41,7 @@ def _optimized(args, result, profile, modern, win_small_wddm: bool = False):
     if result.drafter:
         flags += ['--drafter', result.drafter]
         if modern and result.drafter == 'dflash2':
-            flags += ['--dflash2-weights', 'bf16']
+            flags += ['--dflash2-weights', getattr(args, 'draft_weights', None) or 'bf16']
     local = not args.gpu_mode
     if profile:
         if local:

@@ -86,7 +86,7 @@ struct Policy {
     bool grouped;
 };
 constexpr Policy policies[] = {
-    {"qwen4exp", "fp16 int8 q4_0 nvfp4 k8v4 k8v5", "F16 BF16 F32 Q8_0 Q5_K Q6_K I8_F32", true, true},
+    {"qwen4exp", "fp16 int8 q4_0 nvfp4 k8v4 k8v5", "F16 BF16 F32 Q8_0 Q5_K Q6_K I8_F32 I8_F32W", true, true},
     {"qwen35", "fp16 int8 nvfp4 k8v5", "Q8_0 NVFP4_PLANES F8_E4M3", true, false},
     {"qwen35moe", "fp16 int8 nvfp4 k8v5", "Q8_0 NVFP4_PLANES F8_E4M3", true, false},
     {"deepseek41", "fp8 fp16", "Q5_K Q6_K Q8_0 BF16 F32", true, true},
@@ -143,7 +143,7 @@ std::string model_json(const program::ModelShape& shape, const program::ModelSha
     if (m.tensor) modes += " tensor";
     std::string dense = p ? p->dense : "";
     if (id == "glm5next" || id == "qwen4exp") {
-        dense = id == "qwen4exp" ? "F16 BF16 F32 I8_F32" : "F32";
+        dense = id == "qwen4exp" ? "F16 BF16 F32 I8_F32 I8_F32W" : "F32";
         for (int t = 1; t <= 46; ++t)
             if (kernels::native_mmvq_supported(t)) dense += std::string(" ") + ggml_type_name((uint32_t) t);
     }

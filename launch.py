@@ -90,6 +90,8 @@ def arguments(argv=None):
                         help='Muse Glimmer ATX activations (default: fp16; int8 may change the output)')
     parser.add_argument('--vision', choices=('auto', 'on', 'off'), default=os.environ.get('BASALT_VISION', 'auto'))
     parser.add_argument('--adapt-swaps', type=int, help='manual expert migration limit per base round, 0 disables swaps')
+    parser.add_argument('--draft-weights', choices=('bf16', 'nvfp4'),
+                        help='DFlash2 weights in VRAM (default: bf16); nvfp4 takes less, the main model still checks every token')
     parser.add_argument('--max-running', type=int, help='requested GPU sessions; the loader checks available memory')
     parser.add_argument('--dm-a3b', action='store_true')
     parser.add_argument('--queue-cost', action=argparse.BooleanOptionalAction, default=None,
